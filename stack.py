@@ -9,15 +9,10 @@ class Stack:
         self.items.append(element)
         return True
 
-    def pop(self, element):
+    def pop(self):
         if self.is_empty():
             return None
         return self.items.pop()
-
-    def remove(self, element):
-        if self.is_empty():
-            return None
-        return self.items.remove()
 
     def peek(self):
         if self.is_empty():
