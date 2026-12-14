@@ -4,51 +4,186 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PUP Parking Garage</title>
-<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;800&display=swap" rel="stylesheet">
 <style>
-  body { font-family: Overpass, sans-serif; background: #2b2f33; color: #f4f4f2; max-width: 62rem; margin: auto; padding: 1rem; }
-  form, .cols { display: flex; flex-wrap: wrap; gap: .75rem; }
-  input, button { font: inherit; padding: .6rem .8rem; border: 0; border-radius: 4px; }
-  input { flex: 1; min-width: 10rem; text-transform: uppercase; }
-  button { background: #f2c230; color: #2b2f33; font-weight: 800; cursor: pointer; }
-  .lane { display: flex; overflow-x: auto; background: #1d2023; border: solid #f2c230; border-width: 4px 0 4px 8px; padding: .5rem 0; }
-  .slot { flex: 1 0 6rem; height: 4.5rem; display: flex; align-items: center; justify-content: center; border-right: 2px dashed #777; }
-  .car { position: relative; width: 5.4rem; height: 3.2rem; background: #f2c230; border-radius: .6rem 1.4rem 1.4rem .6rem; color: #222; }
-  .car::before, .car::after { content: ""; position: absolute; top: .4rem; bottom: .4rem; background: #384650; border-radius: .3rem; }
-  .car::before { right: .55rem; width: .9rem; }
-  .car::after { left: .25rem; width: .45rem; }
-  .car span { position: absolute; top: .95rem; left: .85rem; width: 3rem; background: #fff; border-radius: 3px; font-size: .65rem; font-weight: 800; text-align: center; overflow-wrap: anywhere; }
-  .ends { display: flex; justify-content: space-between; }
-  dialog { background: #2b2f33; color: #f4f4f2; border: 2px solid #f2c230; border-radius: 8px; width: min(30rem, 90vw); max-height: 80vh; }
+  body { font-family: "Segoe UI", sans-serif; background: #FAF7F0; color: #222; max-width: 62rem; margin: auto; padding: 1rem; }
+  nav, form { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: 1rem; }
+  input { border: 2px solid #800000 !important; }
+  input, button, nav a { font: inherit; padding: .5rem .8rem; border: 0; border-radius: 4px; }
+  input { flex: 1; min-width: 9rem; text-transform: uppercase; }
+  button, nav a.on { background: #800000; color: #fff; font-weight: 700; cursor: pointer; }
+  h1 { color: #800000; border-bottom: 5px solid #f2c230; padding-bottom: .3rem; }
+  h2 { color: #800000; }
+  nav a { color: #800000; text-decoration: none; }
+  .scroll { overflow-x: auto; } svg { display: block; width: 100%; min-width: 34rem; background: #55575A; }
+  dialog { background: #FAF7F0; color: #222; border: 3px solid #800000; max-height: 80vh; }
+  td, th { border: 1px solid #666; padding: .3rem .5rem; text-align: left; vertical-align: top; }
+  svg[aria-label$="stack garage"] { min-width: 56rem; border-bottom: 4px solid #f2c230; }
+  #cars g { transition: transform 1s, opacity 1s; }
+  .lot { display: flex; flex-wrap: wrap; gap: 1rem; align-items: flex-start; }
+  .lot .scroll { flex: 3 1 30rem; min-width: 0; }
+  .lot aside { flex: 1 1 18rem; display: flex; gap: 1rem; }
+  .lot section { flex: 1; }
+  .box { max-height: 14rem; overflow-y: auto; }
+  dialog { width: min(28rem, 90vw); }
+  table { border-collapse: collapse; }
+  svg rect[width="100"] { stroke: #fff; }
+  svg text[fill="#999"] { fill: #ddd; }
+  svg text[fill="#800000"] { fill: #fff; }
+  svg path[marker-end], svg marker path { stroke: #f2c230; fill: #f2c230; }
+  svg path[marker-end] { fill: none; }
+  svg[aria-label$="stack garage"] { border-bottom: none; border-radius: 8px; }
 </style>
 </head>
 <body>
-  <h1>PUP Parking Garage</h1>
-  <form method="post">
-    <input name="plate" maxlength="10" placeholder="Plate number" aria-label="Plate number" autofocus required>
-    <button name="action" value="a">Arrive</button>
-    <button name="action" value="d">Depart</button>
-  </form>
-  <p role="status">{{ message }}</p>
-  <h2>Garage: {{ cars|length }}/10</h2>
-  <div class="lane">
-    {% for i in range(10) %}
-      <div class="slot">{% if i < cars|length %}<div class="car"><span>{{ cars[i] }}</span></div>{% endif %}</div>
-    {% endfor %}
-  </div>
-  <p class="ends"><span>Back (bottom)</span><span>Entrance (top)</span></p>
+{% macro slide(plate, new) %}{% if plate in shift %}{% set old = shift[plate] %}
+  <animateTransform attributeName="transform" type="translate" from="{{ (old % 5 - new % 5) * 100 }} {{ ((old // 5) - (new // 5)) * 220 }}" to="0 0" dur="1.5s" fill="freeze"/>
+{% endif %}{% endmacro %}
+<h1>PUP Parking Garage</h1>
+<nav>
+  {% for key, label in [("stack", "Stack garage"), ("lot", "Linked list lot")] %}
+    <a href="/{{ key }}" class="{{ 'on' if tab == key }}">{{ label }}</a>
+  {% endfor %}
+</nav>
 
-  <button type="button" onclick="document.getElementById('records').showModal()">Show history</button>
-  <dialog id="records">
+<form method="post">
+  <input name="plate" maxlength="8" placeholder="Plate number" aria-label="Plate number" autofocus>
+  <button name="action" value="a">Arrive</button>
+  <button name="action" value="d">Depart</button>
+  {% if tab == "lot" %}
+    <button name="action" value="s">Search</button>
+    <button name="action" value="sort">Sort by plate</button>
+    <button name="action" value="order">Arrival order</button>
+  {% endif %}
+</form>
+<p role="status">{{ message }}</p>
+
+{% if tab == "stack" %}
+  <h2>Stack: {{ cars|length }}/10</h2>
+  <div class="scroll">
+  <svg viewBox="0 0 1000 220" role="img" aria-label="Top view of the stack garage">
+    {% for i in range(10) %}
+      <rect x="{{ i * 100 }}" y="0" width="100" height="100" fill="none" stroke="#800000" stroke-width="2"/>
+      <text x="{{ i * 100 + 5 }}" y="14" fill="#999" font-size="11">{{ i + 1 }}</text>
+    {% endfor %}
+    <path d="M0 105H1000" stroke="#f2c230" stroke-width="4" stroke-dasharray="24 14"/>
+    <text x="5" y="212" fill="#800000" font-size="12">Temporary stack (cars moved out)</text>
+    <g id="cars"></g>
+  </svg>
+  </div>
+  <p><b id="caption" aria-live="polite"></b>
+  {% if steps %}<button type="button" onclick="replay()">Replay</button>{% endif %}</p>
+  <script type="application/json" id="data">{{ {"steps": steps, "parked": cars, "animate": animate}|tojson }}</script>
+  <script>
+    const {steps, parked, animate} = JSON.parse(document.getElementById("data").textContent);
+    const layer = document.getElementById("cars"), shapes = new Map();
+    let timers = [];
+    function shape(plate) {
+      if (!shapes.has(plate)) {
+        const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
+        g.innerHTML = '<rect x="4" y="22" width="92" height="56" rx="16" fill="#f2c230" stroke="#800000" stroke-width="2"/>' +
+          '<rect x="74" y="29" width="12" height="42" rx="3" fill="#384650"/><rect x="12" y="29" width="10" height="42" rx="3" fill="#384650"/>' +
+          '<rect x="17" y="40" width="62" height="20" rx="3" fill="#fff" stroke="#800000"/>' +
+          '<text x="48" y="54" text-anchor="middle" font-size="11" font-weight="700" fill="#222"></text>';
+        g.querySelector("text").textContent = plate;
+        layer.appendChild(g);
+        shapes.set(plate, g);
+      }
+      return shapes.get(plate);
+    }
+    function place(plate, x, y, seen) {
+      const g = shape(plate);
+      g.style.transform = `translate(${x}px, ${y}px)`;
+      g.style.opacity = seen;
+    }
+    function show(frame) {
+      shapes.forEach((g, plate) => {
+        if (!frame.road.includes(plate) && !frame.out.includes(plate)) place(plate, 1000, 0, 0);
+      });
+      frame.road.forEach((plate, i) => place(plate, i * 100, 0, 1));
+      frame.out.forEach((plate, i) => place(plate, i * 100, 110, 1));
+      document.getElementById("caption").textContent = frame.text || "";
+    }
+    function replay() {
+      timers.forEach(clearTimeout);
+      show(steps[0]);
+      timers = steps.slice(1).map((frame, i) => setTimeout(show, (i + 1) * 1500, frame));
+    }
+    if (animate) replay(); else show({road: parked, out: []});
+  </script>
+  <p>Back (bottom) on the left, entrance (top) on the right.</p>
+  <button type="button" onclick="document.getElementById('h').showModal()">Show history</button>
+  <dialog id="h">
     <form method="dialog"><button>Close</button></form>
     <h2>Car records</h2>
-    {% for plate, s in history.items() %}
-      <p>{{ plate }}: {{ s.arrivals }} arrival(s), {{ s.departures }} departure(s)</p>
-    {% else %}
-      <p>Park a car to start a record.</p>
-    {% endfor %}
+    <div class="box">{% for plate, s in history.items() %}<p>{{ plate }}: {{ s.arrivals }} arrival(s), {{ s.departures }} departure(s)</p>{% else %}<p>No records yet.</p>{% endfor %}</div>
     <h2>History</h2>
-    <ol>{% for entry in log %}<li>{{ entry }}</li>{% endfor %}</ol>
+    <div class="box"><ol>{% for entry in log %}<li>{{ entry }}</li>{% endfor %}</ol></div>
   </dialog>
+
+{% elif tab == "lot" %}
+  <div class="lot">
+  <div class="scroll">
+  <svg viewBox="0 0 500 360" role="img" aria-label="Top view of the parking lot with linked list arrows">
+    <defs><marker id="tip" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L8 4L0 8z" fill="#800000"/></marker></defs>
+    <path d="M0 180H500" stroke="#f2c230" stroke-width="4"/>
+    {% for i in range(10) %}
+      {% set x = (i % 5) * 100 %}{% set y = 0 if i < 5 else 220 %}
+      <rect x="{{ x }}" y="{{ y }}" width="100" height="140" fill="{{ '#ffe58a' if found == i else 'none' }}" stroke="#800000" stroke-width="2"/>
+      <text x="{{ x + 6 }}" y="{{ y + 16 if i < 5 else y + 134 }}" fill="#999" font-size="11">{{ i + 1 }}</text>
+      {% if i in spaces %}
+        <g>{{ slide(spaces[i], i) }}
+        <rect x="{{ x + 22 }}" y="{{ y + 24 }}" width="56" height="92" rx="16" fill="#f2c230" stroke="#800000" stroke-width="2"/>
+        <rect x="{{ x + 29 }}" y="{{ y + 38 }}" width="42" height="14" rx="3" fill="#384650"/>
+        <rect x="{{ x + 29 }}" y="{{ y + 92 }}" width="42" height="12" rx="3" fill="#384650"/>
+        <rect x="{{ x + 16 }}" y="{{ y + 61 }}" width="68" height="20" rx="3" fill="#fff" stroke="#800000"/>
+        <text x="{{ x + 50 }}" y="{{ y + 75 }}" text-anchor="middle" font-size="11" font-weight="700" fill="#222">{{ spaces[i] }}</text>
+        </g>
+      {% endif %}
+    {% endfor %}
+    <g>
+    {% if shift %}<set attributeName="opacity" to="0" begin="0s" end="1.5s"/><animate attributeName="opacity" from="0" to="1" begin="1.5s" dur="0.4s" fill="freeze"/>{% endif %}
+    {% for n in nodes if n.next %}
+      {% set a = n.space %}{% set b = n.next.space %}
+      {% set x1 = (a % 5) * 100 + 50 %}{% set x2 = (b % 5) * 100 + 50 %}
+      {% set y1 = 118 if a < 5 else 242 %}{% set y2 = 118 if b < 5 else 242 %}
+      <path d="M{{ x1 + 8 }} {{ y1 }} C{{ x1 + 8 }} {{ 175 if a < 5 else 185 }} {{ x2 - 8 }} {{ 175 if b < 5 else 185 }} {{ x2 - 8 }} {{ y2 }}" fill="none" stroke="#800000" stroke-width="2" marker-start="url(#tip)" marker-end="url(#tip)"/>
+    {% endfor %}
+    </g>
+    {% for n in nodes if not n.prev or not n.next %}
+      <text x="{{ (n.space % 5) * 100 + 94 }}" y="{{ 16 if n.space < 5 else 354 }}" text-anchor="end" font-size="11" font-weight="700" fill="#800000">{{ "HEAD TAIL" if not n.prev and not n.next else "HEAD" if not n.prev else "TAIL" }}</text>
+    {% endfor %}
+    {% for n in nodes %}
+      {% set x = (n.space % 5) * 100 + 50 %}{% set y = 24 if n.space < 5 else 244 %}
+      <g>{{ slide(n.plate, n.space) }}
+      <circle cx="{{ x }}" cy="{{ y }}" r="12" fill="#800000"/>
+      <text x="{{ x }}" y="{{ y + 4 }}" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">{{ loop.index }}</text>
+      </g>
+    {% endfor %}
+  </svg>
+  </div>
+  <aside>
+    <section>
+      <h2>List order</h2>
+      <p>Head to tail</p>
+      <ol>{% for n in nodes %}<li><b>{{ n.plate }}</b> (space {{ n.space + 1 }})</li>{% else %}<li>No cars yet</li>{% endfor %}</ol>
+    </section>
+    <section>
+      <h2>Queue</h2>
+      <p>First in line</p>
+      <div class="box"><ol>{% for p in waiting %}<li><b>{{ p }}</b></li>{% else %}<li>Empty</li>{% endfor %}</ol></div>
+    </section>
+  </aside>
+  </div>
+  <p><b>Forward:</b> NULL ← {{ nodes|map(attribute="plate")|join(" ⇄ ") }} → NULL</p>
+  <p><b>Backward:</b> {{ backward|join(" ⇄ ") }}</p>
+  <button type="button" onclick="document.getElementById('h2').showModal()">Show history</button>
+  <dialog id="h2">
+    <form method="dialog"><button>Close</button></form>
+    <h2>Car records</h2>
+    <div class="box">{% for plate, s in records.items() %}<p>{{ plate }}: {{ s.arrivals }} arrival(s), {{ s.departures }} departure(s)</p>{% else %}<p>No records yet.</p>{% endfor %}</div>
+    <h2>History</h2>
+    <div class="box"><ol>{% for entry in lot_log %}<li>{{ entry }}</li>{% endfor %}</ol></div>
+  </dialog>
+{% endif %}
 </body>
 </html>
